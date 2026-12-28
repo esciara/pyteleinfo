@@ -87,9 +87,15 @@ def test_read_frame_uses_custom_settings(mock_serial):
 # Start of one frame joined to the middle of another
 TRUNCATED_FRAME = b"\x02\nADCO 0500PP 02830 .\r\x03"
 NON_ASCII_FRAME = b"\x02\nADCO 05002212\xff078 2\r\x03"
+# Checksum character lost, but the separator in its place happens to be a valid checksum
+MISSING_CHECKSUM_FRAME = b"\x02\nHCHC 0123D4 \r\x03"
 
 
-@pytest.mark.parametrize("corrupt_frame", [TRUNCATED_FRAME, NON_ASCII_FRAME], ids=["truncated", "non_ascii"])
+@pytest.mark.parametrize(
+    "corrupt_frame",
+    [TRUNCATED_FRAME, NON_ASCII_FRAME, MISSING_CHECKSUM_FRAME],
+    ids=["truncated", "non_ascii", "missing_checksum"],
+)
 def test_read_frame_reads_another_frame_when_first_is_corrupt(mock_serial, corrupt_frame):
     mock_factory, mock_ser = mock_serial
     mock_ser.read.side_effect = _bytes_to_reads(corrupt_frame + MINIMAL_FRAME)

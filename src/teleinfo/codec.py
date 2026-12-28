@@ -267,9 +267,13 @@ def _extract_label_and_data(label_data_and_separators: str) -> Tuple[str, str]:
         label_data_and_separators[:-1],
         label_data_and_separators[-1:],
     )
+    if sep not in (SP_TOKEN, HT_TOKEN):
+        raise InfoGroupFormatError(label_data_and_separators, "Should have a separator before the checksum")
     # extract label and data
     info_items = reminder_without_last_sep.split(sep)
     label, data_part = info_items[0], info_items[1:]
+    if not data_part:
+        raise InfoGroupFormatError(label_data_and_separators, "Should have a separator between label and data")
     # If more than 1 item in the data part, then there was a separator
     # in the data field. In this case, reconstitute the data field
     if len(data_part) > 1:

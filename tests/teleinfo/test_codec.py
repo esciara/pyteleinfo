@@ -553,3 +553,9 @@ def test_verify_info_group_well_formed_raises_exception_on_too_few_separators():
         ),
         "Info Group Format should have been verified as correct",
     )
+
+
+@pytest.mark.parametrize("info_group", ["\nHCHC 0123D4 \r", "\n@@  \r"], ids=["no_checksum", "no_data"])
+def test_decode_info_group_raises_format_error_when_checksum_matches_by_chance(info_group):
+    with pytest.raises(InfoGroupFormatError):
+        decode_info_group(info_group)
