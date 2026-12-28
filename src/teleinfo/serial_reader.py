@@ -6,15 +6,21 @@ import time
 
 import serialx
 
+from .codec import decode
 from .const import ENCODING, ETX_TOKEN, STX_TOKEN
+from .exceptions import TeleinfoDecodingError
 from .settings import TeleinfoSettings
 
 
 def read_frame(port: str, settings: TeleinfoSettings | None = None) -> bytes:
     """Open *port* and read one complete Teleinfo frame synchronously.
 
-    Bytes before STX are silently discarded. Enforces an overall deadline
-    to prevent blocking indefinitely.
+    Bytes before STX are silently discarded. If the frame cannot be decoded,
+    one more frame is read from the same open port and returned without being
+    checked, so :func:`~teleinfo.codec.decode` can still raise on it.
+
+    Each frame read has its own deadline of ``settings.timeout`` seconds, so
+    the call can take up to twice that long.
 
     Args:
         port: Serial device path (e.g. ``"/dev/ttyUSB0"``) or any URL
@@ -33,10 +39,6 @@ def read_frame(port: str, settings: TeleinfoSettings | None = None) -> bytes:
     if settings is None:
         settings = TeleinfoSettings()
 
-    stx = STX_TOKEN.encode(ENCODING)
-    etx = ETX_TOKEN.encode(ENCODING)
-    deadline = time.monotonic() + settings.timeout
-
     with serialx.serial_for_url(
         port,
         baudrate=settings.baudrate,
@@ -46,26 +48,42 @@ def read_frame(port: str, settings: TeleinfoSettings | None = None) -> bytes:
         rtscts=settings.rtscts,
         read_timeout=settings.timeout,
     ) as ser:
-        # Read until we find STX (start of frame)
-        while True:
-            if time.monotonic() >= deadline:
-                raise TimeoutError("Overall timeout waiting for STX")
-            byte = ser.read(1)
-            if not byte:
-                raise TimeoutError("No data received from serial port")
-            if byte == stx:
-                break
+        frame = _read_raw_frame(ser, settings.timeout)
+        try:
+            decode(frame)
+        except (TeleinfoDecodingError, UnicodeDecodeError):
+            # The first frame after opening the port can be truncated.
+            frame = _read_raw_frame(ser, settings.timeout)
 
-        # Read until ETX (end of frame)
-        frame = bytearray(stx)
-        while True:
-            if time.monotonic() >= deadline:
-                raise TimeoutError("Overall timeout waiting for ETX")
-            byte = ser.read(1)
-            if not byte:
-                raise TimeoutError("Incomplete frame: no ETX received")
-            frame.append(byte[0])
-            if byte == etx:
-                break
+    return frame
+
+
+def _read_raw_frame(ser: serialx.BaseSerial, timeout: float) -> bytes:
+    """Read from STX through ETX, without validating the content."""
+    stx = STX_TOKEN.encode(ENCODING)
+    etx = ETX_TOKEN.encode(ENCODING)
+    deadline = time.monotonic() + timeout
+
+    # Read until we find STX (start of frame)
+    while True:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Overall timeout waiting for STX")
+        byte = ser.read(1)
+        if not byte:
+            raise TimeoutError("No data received from serial port")
+        if byte == stx:
+            break
+
+    # Read until ETX (end of frame)
+    frame = bytearray(stx)
+    while True:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Overall timeout waiting for ETX")
+        byte = ser.read(1)
+        if not byte:
+            raise TimeoutError("Incomplete frame: no ETX received")
+        frame.append(byte[0])
+        if byte == etx:
+            break
 
     return bytes(frame)
