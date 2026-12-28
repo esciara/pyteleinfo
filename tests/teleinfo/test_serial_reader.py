@@ -81,6 +81,60 @@ def test_read_frame_uses_custom_settings(mock_serial):
     assert_that(kwargs["read_timeout"], equal_to(10.0))
 
 
+# ── corrupt frames ──────────────────────────────────────────────────────────
+
+
+# Start of one frame joined to the middle of another
+TRUNCATED_FRAME = b"\x02\nADCO 0500PP 02830 .\r\x03"
+NON_ASCII_FRAME = b"\x02\nADCO 05002212\xff078 2\r\x03"
+
+
+@pytest.mark.parametrize("corrupt_frame", [TRUNCATED_FRAME, NON_ASCII_FRAME], ids=["truncated", "non_ascii"])
+def test_read_frame_reads_another_frame_when_first_is_corrupt(mock_serial, corrupt_frame):
+    mock_factory, mock_ser = mock_serial
+    mock_ser.read.side_effect = _bytes_to_reads(corrupt_frame + MINIMAL_FRAME)
+
+    result = read_frame("/dev/ttyUSB0")
+
+    assert_that(result, equal_to(MINIMAL_FRAME))
+    mock_factory.assert_called_once()
+
+
+def test_read_frame_returns_second_frame_when_both_are_corrupt(mock_serial):
+    _, mock_ser = mock_serial
+    # The third frame must not be read
+    mock_ser.read.side_effect = _bytes_to_reads(TRUNCATED_FRAME + NON_ASCII_FRAME + MINIMAL_FRAME)
+
+    result = read_frame("/dev/ttyUSB0")
+
+    assert_that(result, equal_to(NON_ASCII_FRAME))
+
+
+def test_read_frame_raises_timeout_when_no_frame_follows_a_corrupt_one(mock_serial):
+    _, mock_ser = mock_serial
+    mock_ser.read.side_effect = _bytes_to_reads(TRUNCATED_FRAME) + [b""]
+
+    with pytest.raises(TimeoutError, match="No data received from serial port"):
+        read_frame("/dev/ttyUSB0")
+
+
+def test_read_frame_gives_the_second_frame_its_own_deadline(mock_serial, mocker):
+    _, mock_ser = mock_serial
+    now = 0.0
+    reads = iter(_bytes_to_reads(TRUNCATED_FRAME + MINIMAL_FRAME))
+
+    def read(_size):
+        # 0.15 s per byte: each frame fits in the 5 s timeout, both together do not
+        nonlocal now
+        now += 0.15
+        return next(reads)
+
+    mocker.patch("teleinfo.serial_reader.time.monotonic", side_effect=lambda: now)
+    mock_ser.read.side_effect = read
+
+    assert_that(read_frame("/dev/ttyUSB0"), equal_to(MINIMAL_FRAME))
+
+
 # ── timeout cases ───────────────────────────────────────────────────────────
 
 

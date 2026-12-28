@@ -57,6 +57,10 @@ settings = TeleinfoSettings(baudrate=9600, timeout=10.0)
 raw = read_frame("/dev/ttyUSB0", settings=settings)
 ```
 
+If the frame cannot be decoded, for example because it is truncated, `read_frame` reads one
+more frame on the same open port and returns that one. Each frame read can take up to
+`timeout` seconds.
+
 `read_frame` raises `TimeoutError` when no complete frame arrives in time, and lets
 serial errors propagate as native exceptions (`FileNotFoundError` for a missing device,
 `OSError` for I/O failures).
