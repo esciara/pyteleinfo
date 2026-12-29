@@ -33,6 +33,10 @@ dependencies = [
     "serialx>=1.15.1",
 ]
 
+[project.urls]
+Repository = "https://github.com/esciara/pyteleinfo"
+Changelog = "https://github.com/esciara/pyteleinfo/releases"
+
 [dependency-groups]
 dev = [
     "PyHamcrest>=2.0",
